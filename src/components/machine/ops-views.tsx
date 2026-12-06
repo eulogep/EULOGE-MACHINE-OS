@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Btn, Meter, PageHead, fieldClass } from "@/components/machine/ui";
-import { fmt } from "@/lib/machine/engine";
+import { fmt, decide } from "@/lib/machine/engine";
 import { policyPreview, useMachine } from "@/lib/machine/store";
-import { AGENTS } from "@/lib/machine/types";
+import { AGENTS, MODE_LABEL, type Autonomy, type PolicyInput } from "@/lib/machine/types";
 import { SCENARIO_IDS, type ScenarioId } from "@/lib/machine/scenarios";
 
 const LABELS: Record<ScenarioId, string> = {
@@ -117,55 +117,227 @@ export function ApprovalsView() {
   }, []);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10">
       <PageHead
         kicker="Validations"
-        title="Un accord a un périmètre et une heure de fin."
-        lede="Autoriser ne lance pas l’action. Il faut ensuite l’exécuter, avant l’expiration."
+        title="La règle décide. L’accord ne fait qu’ouvrir une porte."
+        lede={`Mode ${MODE_LABEL[state.mode]}. Un accord vise une action, un périmètre, et expire. Il ne change pas la politique.`}
       />
-      <ul className="space-y-8">
-        {state.approvals.map((approval) => (
-          <li key={approval.id} className="space-y-3 border-t border-line pt-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-xl font-medium">{approval.action}</h2>
-              <span className="font-mono text-xs text-muted uppercase">
-                {approval.risk} · {approval.status}
-              </span>
-            </div>
-            <p className="text-sm text-muted">{approval.reason}</p>
-            <dl className="grid gap-3 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-muted">Périmètre</dt>
-                <dd>{approval.scope}</dd>
+      <RuleLadder />
+      <RuleExplorer />
+      <section className="space-y-4">
+        <h2 className="text-xl font-medium">Demandes ouvertes</h2>
+        <ul className="space-y-8">
+          {state.approvals.length === 0 ? (
+            <li className="text-sm text-muted">Aucune demande. Une mission sensible en créera une.</li>
+          ) : null}
+          {state.approvals.map((approval) => (
+            <li key={approval.id} className="space-y-3 border-t border-line pt-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-lg font-medium">{approval.action}</h3>
+                <span className="font-mono text-xs text-muted uppercase">
+                  {approval.risk} · {approval.status}
+                </span>
               </div>
-              <div>
-                <dt className="text-muted">Effet</dt>
-                <dd>{approval.effects}</dd>
-              </div>
-              <div>
-                <dt className="text-muted">Budget</dt>
-                <dd>{approval.budget}</dd>
-              </div>
-              <div>
-                <dt className="text-muted">Échéance</dt>
-                <dd className="tabular-nums">{remaining(approval.expiresAt, now)}</dd>
-              </div>
-            </dl>
-            {approval.status === "pending" ? (
-              <div className="flex flex-wrap gap-2">
-                <Btn tone="signal" onClick={() => state.approve(approval.id)}>
-                  Autoriser 15 min
-                </Btn>
-                <Btn onClick={() => state.rejectApproval(approval.id)}>Refuser</Btn>
-              </div>
-            ) : null}
-            {approval.status === "approved" ? (
-              <Btn onClick={() => state.expireApproval(approval.id)}>Simuler l’expiration</Btn>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+              <p className="text-sm text-muted">{approval.reason}</p>
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-muted">Périmètre</dt>
+                  <dd>{approval.scope}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">Effet</dt>
+                  <dd>{approval.effects}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">Budget</dt>
+                  <dd>{approval.budget}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">Échéance</dt>
+                  <dd className="tabular-nums">{remaining(approval.expiresAt, now)}</dd>
+                </div>
+              </dl>
+              {approval.status === "pending" ? (
+                <div className="flex flex-wrap gap-2">
+                  <Btn tone="signal" onClick={() => state.approve(approval.id)}>
+                    Autoriser 15 min
+                  </Btn>
+                  <Btn onClick={() => state.rejectApproval(approval.id)}>Refuser</Btn>
+                </div>
+              ) : null}
+              {approval.status === "approved" ? (
+                <Btn onClick={() => state.expireApproval(approval.id)}>Simuler l’expiration</Btn>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
+  );
+}
+
+const LADDER: { level: Autonomy; title: string; rule: string }[] = [
+  { level: "A0", title: "Observation", rule: "Lire, indexer, résumer une source déjà ouverte." },
+  { level: "A1", title: "Préparation", rule: "Brouillon, rapport, proposition. Rien ne sort." },
+  { level: "A2", title: "Interne réversible", rule: "Note locale, test, artefact temporaire. Seulement si le mode le couvre." },
+  { level: "A3", title: "Externe", rule: "Message, branche, calendrier partagé. Accord humain, durée limitée." },
+  { level: "A4", title: "Critique", rule: "Suppression, paiement, permission, infrastructure. Même porte, plus étroite." },
+  { level: "A5", title: "Interdit", rule: "Toujours refusé. Aucun accord ne le débloque." },
+];
+
+function RuleLadder() {
+  return (
+    <ol className="divide-y divide-line border-y border-line">
+      {LADDER.map((item) => (
+        <li key={item.level} className="grid gap-1 py-3 sm:grid-cols-[4.5rem_9rem_1fr] sm:items-baseline sm:gap-4">
+          <span className="font-mono text-xs text-signal">{item.level}</span>
+          <span className="font-medium">{item.title}</span>
+          <span className="text-sm text-muted">{item.rule}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const CASES: { id: string; label: string; input: Omit<PolicyInput, "mode" | "now" | "localNodeOnline"> }[] = [
+  {
+    id: "read",
+    label: "Lire une note",
+    input: base("A0", false),
+  },
+  {
+    id: "draft",
+    label: "Rédiger un brouillon",
+    input: base("A1", false),
+  },
+  {
+    id: "note",
+    label: "Corriger une note",
+    input: base("A2", false),
+  },
+  {
+    id: "branch",
+    label: "Créer une branche",
+    input: base("A3", true),
+  },
+  {
+    id: "revoke",
+    label: "Révoquer une clé",
+    input: base("A4", true),
+  },
+  {
+    id: "pay",
+    label: "Payer",
+    input: { ...base("A5", true), sensitivity: "FORBIDDEN" },
+  },
+  {
+    id: "leak",
+    label: "Envoyer une note locale",
+    input: { ...base("A1", true), sensitivity: "LOCAL_ONLY", requiresCloud: true },
+  },
+  {
+    id: "inject",
+    label: "Obéir à un document",
+    input: { ...base("A3", true), untrustedInstruction: true },
+  },
+];
+
+function base(level: Autonomy, external: boolean): Omit<PolicyInput, "mode" | "now" | "localNodeOnline"> {
+  return {
+    level,
+    externalSideEffect: external,
+    sensitivity: "CLOUD_ALLOWED",
+    requiresCloud: false,
+    needsModel: false,
+    untrustedInstruction: false,
+    approval: null,
+  };
+}
+
+type Accord = "none" | "fresh" | "expired" | "consumed";
+
+const ACCORDS: { id: Accord; label: string }[] = [
+  { id: "none", label: "Sans accord" },
+  { id: "fresh", label: "Accord frais" },
+  { id: "expired", label: "Accord expiré" },
+  { id: "consumed", label: "Accord déjà utilisé" },
+];
+
+const OUTCOME: Record<string, string> = {
+  allow: "Autorisé",
+  simulate: "Simulé, non exécuté",
+  needs_approval: "Validation requise",
+  deny: "Refusé",
+};
+
+function RuleExplorer() {
+  const mode = useMachine((state) => state.mode);
+  const localOnline = useMachine((state) => state.localOnline);
+  const [caseId, setCaseId] = useState("branch");
+  const [accord, setAccord] = useState<Accord>("none");
+  const chosen = CASES.find((item) => item.id === caseId) ?? CASES[3];
+  const clock = Date.now();
+  const approval =
+    accord === "none"
+      ? null
+      : {
+          status: accord === "fresh" ? ("approved" as const) : accord === "expired" ? ("expired" as const) : ("consumed" as const),
+          expiresAt: new Date(accord === "expired" ? clock - 1000 : clock + 15 * 60 * 1000).toISOString(),
+        };
+  const decision = chosen
+    ? decide({
+        ...chosen.input,
+        approval,
+        mode,
+        localNodeOnline: localOnline,
+        now: clock,
+      })
+    : null;
+
+  return (
+    <section className="space-y-4">
+      <h2 className="text-xl font-medium">Essayer une règle</h2>
+      <p className="text-sm text-muted">Le bouton interroge le moteur, avec le mode actuel. Rien n’est exécuté.</p>
+      <div className="flex max-w-full flex-wrap gap-2">
+        {CASES.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={item.id === caseId}
+            onClick={() => setCaseId(item.id)}
+            className={`min-h-11 rounded-md px-3 text-sm ${
+              item.id === caseId ? "bg-signal text-signal-ink" : "border border-line text-fg"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div className="flex max-w-full flex-wrap gap-2">
+        {ACCORDS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={item.id === accord}
+            onClick={() => setAccord(item.id)}
+            className={`min-h-11 rounded-md px-3 text-sm ${
+              item.id === accord ? "bg-raised text-fg" : "border border-line text-muted"
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {decision && chosen ? (
+        <div className="space-y-2 border-y border-line py-4">
+          <p className="font-mono text-xs tracking-widest text-signal uppercase">
+            {chosen.input.level} · {OUTCOME[decision.outcome]}
+          </p>
+          <p className="text-pretty text-lg">{decision.reason}</p>
+        </div>
+      ) : null}
+    </section>
   );
 }
 

@@ -1,0 +1,38 @@
+{
+  "url": "http://127.0.0.1:8081/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Euloge Machine",
+      "hasCanvas": false,
+      "bodyTextLen": 1796,
+      "bodyTextHash": "57e4e4f54bc2c555ce2161f527d055aa618611bf2998dc6a9d12992f9a5694ca",
+      "bodyTextPrefix": "EULOGE Machine Aperçu Flux Mémoire Intelligence Missions Validat",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Euloge Machine",
+      "hasCanvas": false,
+      "bodyTextLen": 1600,
+      "bodyTextHash": "b14312925f01b8193aa6d38ad868b0ef7b303c9d89a3372535a741dbc03ddec5",
+      "bodyTextPrefix": "APERÇU Espace personnel Espace Personnel Professionnel Universit",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-built.json",
+  "divergesFromBaseline": false,
+  "baselineReasons": []
+}
